@@ -3,29 +3,37 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
 #include <DFRobotDFPlayerMini.h>
+#include <ESP32Servo.h>
 
 // ==========================================
 // 1. ตั้งค่าขาเชื่อมต่อ (PIN DEFINITIONS)
 // ==========================================
-#define TFT_DC    27
-#define TFT_RST   26
-#define TFT_CS_L  14  // จอตาซ้าย
-#define TFT_CS_R  4   // จอตาขวา
+#define TFT_DC          27
+#define TFT_RST         26
+#define TFT_CS_L        14  // จอตาซ้าย
+#define TFT_CS_R        4   // จอตาขวา
 
-#define RFID_SS   5   // ขา CS ของ RFID
-#define RFID_RST  25  // ขา RST ของ RFID
+#define RFID_SS         5   // ขา CS ของ RFID
+#define RFID_RST        25  // ขา RST ของ RFID
 
-#define DF_RX     16  // ต่อเข้าขา TX ของ DFPlayer
-#define DF_TX     17  // ต่อเข้าขา RX ของ DFPlayer
+#define DF_RX           16  // ต่อเข้าขา TX ของ DFPlayer
+#define DF_TX           17  // ต่อผ่านตัวต้านทาน 1kΩ เข้าขา RX ของ DFPlayer
+
+#define SERVO_GACHA_PIN 33  // ขาสัญญาณ PWM ของ Servo กาชาปอง
 
 // ==========================================
-// 2. ตั้งค่าเงื่อนไขการเล่นและไฟล์เสียง
+// 2. ตั้งค่าจำนวน Token, จังหวะ Servo และไฟล์เสียง
 // ==========================================
-const int TOKENS_PER_REWARD = 1; // จำนวนเหรียญต่อการฉลองรางวัล 1 ครั้ง
+int targetTokens = 5;  // <--- กำหนดจำนวนครั้งที่ต้องแปะ RFID ก่อนจ่ายกาชาปอง
+
+const int SERVO_CLOSE_ANGLE = 0;    // องศาปิดช่อง (0 องศา)
+const int SERVO_OPEN_ANGLE  = 180;  // องศาหมุนจ่ายกาชาปอง (180 องศา)
+const unsigned long SERVO_OPEN_MS  = 2000; // เวลาค้างที่ 180° (เทียบเท่า delay(2000))
+const unsigned long SERVO_CLOSE_MS = 2000; // เวลาค้างหลังกลับ 0° (เทียบเท่า delay(2000))
 
 #define SND_BOOT    1  // 0001.mp3 : เสียงทักทายตอนเปิดเครื่อง
-#define SND_CHEW    2  // 0002.mp3 : เสียงเคี้ยว / ดีใจตอนสแกนผ่าน
-#define SND_REWARD  3  // 0003.mp3 : เสียงฉลองเมื่อสะสมเหรียญครบ
+#define SND_CHEW    2  // 0002.mp3 : เสียงเคี้ยว / ดีใจปกติตอนแปะยังไม่ครบ
+#define SND_REWARD  3  // 0003.mp3 : เสียงฉลองใหญ่เมื่อสะสมครบและจ่ายกาชาปอง
 
 // ==========================================
 // 3. ออบเจกต์และตัวแปรสถานะ
@@ -34,11 +42,12 @@ Adafruit_GC9A01A tftL(TFT_CS_L, TFT_DC, TFT_RST);
 Adafruit_GC9A01A tftR(TFT_CS_R, TFT_DC, -1); // ใส่ -1 เพื่อไม่ให้รีเซ็ตซ้ำจนจอซ้ายดับ
 MFRC522 rfid(RFID_SS, RFID_RST);
 DFRobotDFPlayerMini myDFPlayer;
+Servo gachaServo;
 
 enum MonsterState {
   STATE_IDLE,     // ตาปกติ + กะพริบตาอัตโนมัติ
-  STATE_CHEWING,  // ตายิ้มเรืองแสง + แสงดาววิบวับ
-  STATE_REWARD    // ตาเป็นประกายดาวฉลองรางวัล
+  STATE_CHEWING,  // Reaction ปกติ: ตายิ้มเรืองแสง (ตอนสะสมยังไม่ครบ)
+  STATE_REWARD    // Big Reaction: ตาประกายอัญมณีวิบวับ + หมุน Servo 180° / 0°
 };
 
 MonsterState currentState = STATE_IDLE;
@@ -50,11 +59,29 @@ unsigned long lastAnimTime = 0;
 unsigned long nextBlinkInterval = 3000;
 bool animToggle = false;
 
-// ==========================================
-// 4. ฟังก์ชันวาดแสงวิบวับและอารมณ์ดวงตา
-// ==========================================
+// ตัวแปรควบคุมจังหวะ Servo แบบไม่บล็อกหน้าจอ
+int servoStage = 0; // 0=สั่งหมุน 180°, 1=รอ 2000ms แล้วหมุนกลับ 0°, 2=รอ 2000ms แล้วตัดพัก, 3=เสร็จสิ้น
+unsigned long servoStageTime = 0;
 
-// วาดประกายแสง 4 แฉก (✦)
+// ==========================================
+// 4. ฟังก์ชันควบคุม Servo
+// ==========================================
+void attachGachaServo() {
+  if (!gachaServo.attached()) {
+    gachaServo.setPeriodHertz(50);
+    gachaServo.attach(SERVO_GACHA_PIN, 550, 2350); // ช่วงพัลส์ปลอดภัยไม่ดันชนเดือยเฟือง
+  }
+}
+
+void detachGachaServo() {
+  if (gachaServo.attached()) {
+    gachaServo.detach(); // ตัดสัญญาณเมื่อครบรอบ ป้องกันมอเตอร์ร้อนและกินไฟค้าง
+  }
+}
+
+// ==========================================
+// 5. ฟังก์ชันวาดแสงวิบวับและอารมณ์ดวงตา
+// ==========================================
 void drawSparkle(Adafruit_GC9A01A &eye, int cx, int cy, int size, uint16_t color) {
   if (size <= 0) return;
   eye.drawFastVLine(cx, cy - size, size * 2 + 1, color);
@@ -68,12 +95,29 @@ void drawSparkle(Adafruit_GC9A01A &eye, int cx, int cy, int size, uint16_t color
   }
 }
 
-// ลบพื้นที่ประกายแสงเดิมเฉพาะจุด (ไม่กระพริบทั้งจอ)
-void clearSparkleArea(Adafruit_GC9A01A &eye, int cx, int cy, int maxSize) {
+void clearBlackArea(Adafruit_GC9A01A &eye, int cx, int cy, int maxSize) {
   eye.fillRect(cx - maxSize, cy - maxSize, maxSize * 2 + 1, maxSize * 2 + 1, GC9A01A_BLACK);
 }
 
-// 4.1 ตาปกติ (ลืมตา)
+// วาดจุดบอกความคืบหน้าจำนวน Token ด้านล่างจอ (เช่น 1/5, 2/5)
+void drawProgressDots(Adafruit_GC9A01A &eye, int current, int total) {
+  int maxDots = (total > 10) ? 10 : total;
+  int spacing = 16;
+  int startX = 120 - ((maxDots - 1) * spacing) / 2;
+  int y = 204;
+
+  for (int i = 0; i < maxDots; i++) {
+    int x = startX + (i * spacing);
+    if (i < current) {
+      eye.fillCircle(x, y, 5, GC9A01A_YELLOW);
+      eye.fillCircle(x - 1, y - 1, 2, GC9A01A_WHITE);
+    } else {
+      eye.drawCircle(x, y, 5, 0x055F);
+    }
+  }
+}
+
+// 5.1 ตาปกติ (ลืมตา)
 void drawEyeOpen(Adafruit_GC9A01A &eye) {
   eye.fillScreen(GC9A01A_BLACK);
   eye.fillCircle(120, 120, 88, GC9A01A_WHITE);  // ตาขาว
@@ -82,83 +126,102 @@ void drawEyeOpen(Adafruit_GC9A01A &eye) {
   eye.fillCircle(102, 98, 12, GC9A01A_WHITE);   // แววตา
 }
 
-// 4.2 กะพริบตา
+// 5.2 กะพริบตา
 void drawEyeBlink(Adafruit_GC9A01A &eye) {
   eye.fillScreen(GC9A01A_BLACK);
   eye.fillRoundRect(35, 112, 170, 16, 8, GC9A01A_WHITE);
 }
 
-// 4.3 โครงตายิ้มเรืองแสง (กลับด้านให้โค้งยิ้มขึ้นพอดีกับตัวจอ)
+// 5.3 Reaction ปกติ: ตายิ้มเรืองแสง (ตอนแปะยังไม่ครบ)
 void drawEyeSmileBase(Adafruit_GC9A01A &eye) {
   eye.fillScreen(GC9A01A_BLACK);
-
-  // วงแหวนแสงฟุ้งรอบขอบจอ
   eye.drawCircle(120, 120, 114, 0x0339);
   eye.drawCircle(120, 120, 112, 0x055F);
 
-  // แก้มชมพูระเรื่อ (อยู่ใต้หางตายิ้ม)
-  eye.fillRoundRect(42, 74, 36, 18, 9, 0xF810);
-  eye.fillRoundRect(162, 74, 36, 18, 9, 0xF810);
+  eye.fillRoundRect(34, 108, 32, 15, 7, 0xF810);
+  eye.fillRoundRect(174, 108, 32, 15, 7, 0xF810);
 
-  // เส้นตายิ้มโค้งหนา (ชั้นแสงเหลืองทอง + แกนแสงสีขาวสว่าง)
   int arcCenterX = 120;
-  int arcCenterY = 88;
-  int arcRadius  = 56;
+  int arcCenterY = 92;
+  int arcRadius  = 54;
 
   for (int deg = 25; deg <= 155; deg += 3) {
     float rad = deg * 0.0174533;
     int x = arcCenterX + cos(rad) * arcRadius;
     int y = arcCenterY + sin(rad) * arcRadius;
-    eye.fillCircle(x, y, 14, GC9A01A_YELLOW);
+    eye.fillCircle(x, y, 13, GC9A01A_YELLOW);
   }
   for (int deg = 25; deg <= 155; deg += 3) {
     float rad = deg * 0.0174533;
     int x = arcCenterX + cos(rad) * arcRadius;
     int y = arcCenterY + sin(rad) * arcRadius;
-    eye.fillCircle(x, y, 8, GC9A01A_WHITE);
+    eye.fillCircle(x, y, 7, GC9A01A_WHITE);
   }
+
+  drawProgressDots(eye, tokenCount, targetTokens);
 }
 
-// อัปเดตแสงวิบวับรอบตายิ้ม (สลับจังหวะ 2 เฟรม)
 void updateSmileSparkles(Adafruit_GC9A01A &eye, bool frame) {
-  clearSparkleArea(eye, 62, 55, 12);
-  clearSparkleArea(eye, 178, 55, 12);
-  clearSparkleArea(eye, 120, 180, 16);
+  clearBlackArea(eye, 72, 52, 11);
+  clearBlackArea(eye, 168, 52, 11);
+  clearBlackArea(eye, 120, 176, 11);
 
   if (frame) {
-    drawSparkle(eye, 62, 55, 12, GC9A01A_YELLOW);
-    drawSparkle(eye, 178, 55, 6, GC9A01A_CYAN);
-    drawSparkle(eye, 120, 180, 16, GC9A01A_WHITE);
+    drawSparkle(eye, 72, 52, 11, GC9A01A_YELLOW);
+    drawSparkle(eye, 168, 52, 6, GC9A01A_CYAN);
+    drawSparkle(eye, 120, 176, 11, GC9A01A_WHITE);
   } else {
-    drawSparkle(eye, 62, 55, 6, GC9A01A_WHITE);
-    drawSparkle(eye, 178, 55, 12, GC9A01A_YELLOW);
-    drawSparkle(eye, 120, 180, 8, GC9A01A_CYAN);
+    drawSparkle(eye, 72, 52, 6, GC9A01A_WHITE);
+    drawSparkle(eye, 168, 52, 11, GC9A01A_YELLOW);
+    drawSparkle(eye, 120, 176, 6, GC9A01A_CYAN);
   }
 }
 
-// 4.4 ตาเป็นประกายดาวฉลองรางวัล
+// 5.4 Big Reaction: ตาโตประกายอัญมณี (ไร้กรอบสีดำตัดทับตาขาว)
 void drawEyeRewardBase(Adafruit_GC9A01A &eye) {
   eye.fillScreen(GC9A01A_BLACK);
-  eye.drawCircle(120, 120, 114, GC9A01A_MAGENTA);
-  eye.drawCircle(120, 120, 111, GC9A01A_YELLOW);
-  eye.fillCircle(120, 120, 88, GC9A01A_WHITE);   // ตาขาว
-  eye.fillCircle(120, 120, 56, 0x05FF);          // ม่านตาสีฟ้าสว่าง
-  eye.fillCircle(120, 120, 34, GC9A01A_BLACK);   // รูม่านตา
-  eye.fillCircle(90, 90, 12, GC9A01A_WHITE);     // แววตาหลัก
-  eye.fillCircle(150, 148, 7, GC9A01A_WHITE);    // แววตารอง
+
+  eye.fillRoundRect(16, 136, 30, 14, 7, 0xF810);
+  eye.fillRoundRect(194, 136, 30, 14, 7, 0xF810);
+
+  eye.fillCircle(120, 120, 95, GC9A01A_WHITE); // ตาขาว
+  eye.fillCircle(120, 120, 67, 0x03DF);        // ขอบม่านตาสีน้ำเงินเข้ม
+  eye.fillCircle(120, 120, 58, 0x06FF);        // ม่านตาสีฟ้าสด
+  eye.fillCircle(120, 132, 46, 0x57FF);        // แสงสะท้อนช่วงล่างม่านตา
+  eye.fillCircle(120, 120, 44, GC9A01A_BLACK); // รูม่านตาดำ
+
+  eye.fillCircle(80, 80, 11, GC9A01A_WHITE);   // แววตาหลัก
+  eye.fillCircle(156, 156, 6, GC9A01A_WHITE);  // แววตารอง
 }
 
 void updateRewardSparkles(Adafruit_GC9A01A &eye, bool frame) {
-  clearSparkleArea(eye, 120, 120, 22);
   if (frame) {
-    drawSparkle(eye, 120, 120, 22, GC9A01A_YELLOW);
-    drawSparkle(eye, 120, 120, 12, GC9A01A_WHITE);
+    eye.drawCircle(120, 120, 117, GC9A01A_MAGENTA);
+    eye.drawCircle(120, 120, 116, GC9A01A_MAGENTA);
+    eye.drawCircle(120, 120, 113, GC9A01A_YELLOW);
+    eye.drawCircle(120, 120, 110, GC9A01A_CYAN);
   } else {
-    drawSparkle(eye, 120, 120, 14, GC9A01A_WHITE);
+    eye.drawCircle(120, 120, 117, GC9A01A_YELLOW);
+    eye.drawCircle(120, 120, 116, GC9A01A_YELLOW);
+    eye.drawCircle(120, 120, 113, GC9A01A_CYAN);
+    eye.drawCircle(120, 120, 110, GC9A01A_MAGENTA);
+  }
+
+  eye.fillCircle(120, 120, 43, GC9A01A_BLACK);
+
+  if (frame) {
+    drawSparkle(eye, 120, 120, 32, GC9A01A_YELLOW);
+    drawSparkle(eye, 120, 120, 16, GC9A01A_WHITE);
+    drawSparkle(eye, 99, 103, 6, GC9A01A_CYAN);
+    drawSparkle(eye, 141, 137, 6, GC9A01A_CYAN);
+  } else {
+    drawSparkle(eye, 120, 120, 22, GC9A01A_WHITE);
+    drawSparkle(eye, 120, 120, 11, GC9A01A_CYAN);
+    drawSparkle(eye, 99, 103, 9, GC9A01A_YELLOW);
+    drawSparkle(eye, 141, 137, 9, GC9A01A_YELLOW);
   }
 }
 
-// ฟังก์ชันสั่งแสดงผลพร้อมกัน 2 จอ
 void setBothEyesOpen() {
   drawEyeOpen(tftL);
   drawEyeOpen(tftR);
@@ -189,13 +252,33 @@ void playSound(int track) {
   }
 }
 
+void triggerRewardSequence(unsigned long now) {
+  currentState = STATE_REWARD;
+  stateStartTime = now;
+  lastAnimTime = now;
+  animToggle = true;
+  servoStage = 0;
+  setBothEyesRewardStart();
+  playSound(SND_REWARD);
+  Serial.println("[REWARD] Goal reached! Big reaction & fast Gacha dispense...");
+}
+
 // ==========================================
-// 5. SETUP
+// 6. SETUP
 // ==========================================
 void setup() {
   Serial.begin(115200);
   Serial.println("\n=== Routine Monster Booting ===");
 
+  // ตั้งค่า Servo ให้อยู่ตำแหน่งเริ่มต้น 0 องศา แล้วตัดพักสัญญาณ
+  ESP32PWM::allocateTimer(0);
+  attachGachaServo();
+  gachaServo.write(SERVO_CLOSE_ANGLE);
+  delay(500);
+  detachGachaServo();
+  Serial.println("[OK] Gacha Servo Ready (0 deg)");
+
+  // ตั้งค่าจอตาคู่ GC9A01
   SPI.begin(18, 19, 23);
   tftL.begin();
   tftR.begin();
@@ -204,6 +287,7 @@ void setup() {
   setBothEyesOpen();
   Serial.println("[OK] Dual Eyes Ready");
 
+  // ตั้งค่า RFID-RC522
   rfid.PCD_Init();
   rfid.PCD_SetAntennaGain(rfid.RxGain_max);
   byte v = rfid.PCD_ReadRegister(rfid.VersionReg);
@@ -213,13 +297,14 @@ void setup() {
     Serial.printf("[OK] RFID Ready (Firmware: 0x%02X)\n", v);
   }
 
+  // ตั้งค่าเสียง DFPlayer Mini
   Serial2.begin(9600, SERIAL_8N1, DF_RX, DF_TX);
   delay(400);
   if (myDFPlayer.begin(Serial2)) {
     hasAudio = true;
     delay(200);
     myDFPlayer.EQ(DFPLAYER_EQ_ROCK);
-    myDFPlayer.volume(30);
+    myDFPlayer.volume(25);
     delay(100);
     playSound(SND_BOOT);
     Serial.println("[OK] DFPlayer Audio Ready");
@@ -228,14 +313,31 @@ void setup() {
   }
 
   lastAnimTime = millis();
-  Serial.println("=== System Ready! Tap RFID Token ===");
+  Serial.printf("=== System Ready! Target: %d tokens (Type number to change, or 't' to test Gacha) ===\n", targetTokens);
 }
 
 // ==========================================
-// 6. MAIN LOOP (STATE MACHINE)
+// 7. MAIN LOOP (STATE MACHINE)
 // ==========================================
 void loop() {
   unsigned long now = millis();
+
+  // พิมพ์ตัวเลขใน Serial Monitor เพื่อเปลี่ยนจำนวน Token หรือพิมพ์ 't' เพื่อทดสอบจ่ายกาชาปองทันที
+  if (Serial.available() > 0) {
+    char c = Serial.peek();
+    if (c == 't' || c == 'T') {
+      Serial.read();
+      triggerRewardSequence(now);
+    } else {
+      int newTarget = Serial.parseInt();
+      if (newTarget > 0) {
+        targetTokens = newTarget;
+        tokenCount = 0;
+        Serial.printf("[CONFIG] Updated targetTokens to: %d\n", targetTokens);
+      }
+    }
+    while (Serial.available() > 0) Serial.read();
+  }
 
   switch (currentState) {
     case STATE_IDLE: {
@@ -261,20 +363,23 @@ void loop() {
         rfid.PCD_StopCrypto1();
 
         tokenCount++;
-        Serial.printf("[PROGRESS] Tokens: %d / %d\n", tokenCount, TOKENS_PER_REWARD);
+        Serial.printf("[PROGRESS] Tokens: %d / %d\n", tokenCount, targetTokens);
 
-        currentState = STATE_CHEWING;
-        stateStartTime = now;
-        lastAnimTime = now;
-        animToggle = true;
-        setBothEyesSmileStart();
-        playSound(SND_CHEW);
+        if (tokenCount >= targetTokens) {
+          triggerRewardSequence(now);
+        } else {
+          currentState = STATE_CHEWING;
+          stateStartTime = now;
+          lastAnimTime = now;
+          animToggle = true;
+          setBothEyesSmileStart();
+          playSound(SND_CHEW);
+        }
       }
       break;
     }
 
     case STATE_CHEWING: {
-      // กะพริบแสงดาว 4 แฉกรอบตายิ้มทุก 250ms
       if (now - lastAnimTime >= 250) {
         animToggle = !animToggle;
         updateSmileSparkles(tftL, animToggle);
@@ -282,40 +387,50 @@ void loop() {
         lastAnimTime = now;
       }
 
-      if (now - stateStartTime >= 2200) {
-        if (tokenCount >= TOKENS_PER_REWARD) {
-          currentState = STATE_REWARD;
-          stateStartTime = now;
-          lastAnimTime = now;
-          animToggle = true;
-          setBothEyesRewardStart();
-          playSound(SND_REWARD);
-          Serial.println("[REWARD] Goal reached! Celebrating...");
-        } else {
-          currentState = STATE_IDLE;
-          animToggle = false;
-          lastAnimTime = now;
-          setBothEyesOpen();
-        }
+      if (now - stateStartTime >= 1800) {
+        currentState = STATE_IDLE;
+        animToggle = false;
+        lastAnimTime = now;
+        setBothEyesOpen();
       }
       break;
     }
 
     case STATE_REWARD: {
-      // กะพริบประกายดาวกลางดวงตาทุก 220ms
-      if (now - lastAnimTime >= 220) {
+      // จังหวะการทำงานเทียบเท่า write(180) -> delay(2000) -> write(0) -> delay(2000)
+      if (servoStage == 0) {
+        attachGachaServo();
+        gachaServo.write(SERVO_OPEN_ANGLE); // หมุนเต็มสปีดไป 180°
+        servoStageTime = now;
+        servoStage = 1;
+        Serial.println("[SERVO] write(180) -> waiting 2000ms");
+      } 
+      else if (servoStage == 1 && (now - servoStageTime >= SERVO_OPEN_MS)) {
+        gachaServo.write(SERVO_CLOSE_ANGLE); // หมุนเต็มสปีดกลับ 0°
+        servoStageTime = now;
+        servoStage = 2;
+        Serial.println("[SERVO] write(0) -> waiting 2000ms");
+      } 
+      else if (servoStage == 2 && (now - servoStageTime >= SERVO_CLOSE_MS)) {
+        detachGachaServo(); // ตัดสัญญาณพักมอเตอร์เมื่อครบจังหวะ
+        servoStage = 3;
+      }
+
+      // อัปเดตประกายดาวในรูม่านตาและวงแหวนขอบจอทุก 130ms ตลอด 4 วินาที
+      if (now - lastAnimTime >= 130) {
         animToggle = !animToggle;
         updateRewardSparkles(tftL, animToggle);
         updateRewardSparkles(tftR, animToggle);
         lastAnimTime = now;
       }
 
-      if (now - stateStartTime >= 2500) {
+      if (servoStage == 3) {
         tokenCount = 0;
         currentState = STATE_IDLE;
         animToggle = false;
         lastAnimTime = now;
         setBothEyesOpen();
+        rfid.PCD_Init();
         Serial.println("=== Ready for next round ===");
       }
       break;
