@@ -26,8 +26,8 @@
 // ==========================================
 int targetTokens = 5;  // <--- กำหนดจำนวนครั้งที่ต้องแปะ RFID ก่อนจ่ายกาชาปอง
 
-const int SERVO_CLOSE_ANGLE = 0;    // องศาปิดช่อง (0 องศา)
-const int SERVO_OPEN_ANGLE  = 180;  // องศาหมุนจ่ายกาชาปอง (180 องศา)
+const int SERVO_CLOSE_ANGLE = 150;    // องศาปิดช่อง (180 องศา)
+const int SERVO_OPEN_ANGLE  = 0;  // องศาหมุนจ่ายกาชาปอง (0 องศา)
 const unsigned long SERVO_OPEN_MS  = 2000; // เวลาค้างที่ 180° (เทียบเท่า delay(2000))
 const unsigned long SERVO_CLOSE_MS = 2000; // เวลาค้างหลังกลับ 0° (เทียบเท่า delay(2000))
 
