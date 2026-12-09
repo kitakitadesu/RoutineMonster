@@ -26,13 +26,14 @@
 // ==========================================
 int targetTokens = 5;  // <--- กำหนดจำนวนครั้งที่ต้องแปะ RFID ก่อนจ่ายกาชาปอง
 
-const int SERVO_CLOSE_ANGLE = 150;    // องศาปิดช่อง (180 องศา)
-const int SERVO_OPEN_ANGLE  = 0;  // องศาหมุนจ่ายกาชาปอง (0 องศา)
-const unsigned long SERVO_OPEN_MS  = 2000; // เวลาค้างที่ 180° (เทียบเท่า delay(2000))
-const unsigned long SERVO_CLOSE_MS = 2000; // เวลาค้างหลังกลับ 0° (เทียบเท่า delay(2000))
+const int SERVO_CLOSE_ANGLE = 180;  // องศาปิดช่อง (180 องศา)
+const int SERVO_OPEN_ANGLE  = 0;    // องศาหมุนจ่ายกาชาปอง (0 องศา)
+const unsigned long SERVO_OPEN_MS  = 2000; // เวลาค้างตอนผลักจ่ายกาชาปอง (มิลลิวินาที)
+const unsigned long SERVO_CLOSE_MS = 2000; // เวลาค้างหลังดึงกลับตำแหน่งปิด (มิลลิวินาที)
+const unsigned long CHEW_DURATION_MS = 1800; // ระยะเวลาเคี้ยวก่อนเข้า Big Reaction
 
 #define SND_BOOT    1  // 0001.mp3 : เสียงทักทายตอนเปิดเครื่อง
-#define SND_CHEW    2  // 0002.mp3 : เสียงเคี้ยว / ดีใจปกติตอนแปะยังไม่ครบ
+#define SND_CHEW    2  // 0002.mp3 : เสียงเคี้ยวตอนสแกนเหรียญ
 #define SND_REWARD  3  // 0003.mp3 : เสียงฉลองใหญ่เมื่อสะสมครบและจ่ายกาชาปอง
 
 // ==========================================
@@ -46,8 +47,8 @@ Servo gachaServo;
 
 enum MonsterState {
   STATE_IDLE,     // ตาปกติ + กะพริบตาอัตโนมัติ
-  STATE_CHEWING,  // Reaction ปกติ: ตายิ้มเรืองแสง (ตอนสะสมยังไม่ครบ)
-  STATE_REWARD    // Big Reaction: ตาประกายอัญมณีวิบวับ + หมุน Servo 180° / 0°
+  STATE_CHEWING,  // ตายิ้มเรืองแสง + เสียงเคี้ยว (ทำงานทุกครั้งที่แปะเหรียญ)
+  STATE_REWARD    // Big Reaction: ตาประกายอัญมณีวิบวับ + หมุน Servo จ่ายกาชาปอง
 };
 
 MonsterState currentState = STATE_IDLE;
@@ -60,7 +61,7 @@ unsigned long nextBlinkInterval = 3000;
 bool animToggle = false;
 
 // ตัวแปรควบคุมจังหวะ Servo แบบไม่บล็อกหน้าจอ
-int servoStage = 0; // 0=สั่งหมุน 180°, 1=รอ 2000ms แล้วหมุนกลับ 0°, 2=รอ 2000ms แล้วตัดพัก, 3=เสร็จสิ้น
+int servoStage = 0;
 unsigned long servoStageTime = 0;
 
 // ==========================================
@@ -69,13 +70,13 @@ unsigned long servoStageTime = 0;
 void attachGachaServo() {
   if (!gachaServo.attached()) {
     gachaServo.setPeriodHertz(50);
-    gachaServo.attach(SERVO_GACHA_PIN, 550, 2350); // ช่วงพัลส์ปลอดภัยไม่ดันชนเดือยเฟือง
+    gachaServo.attach(SERVO_GACHA_PIN, 550, 2350);
   }
 }
 
 void detachGachaServo() {
   if (gachaServo.attached()) {
-    gachaServo.detach(); // ตัดสัญญาณเมื่อครบรอบ ป้องกันมอเตอร์ร้อนและกินไฟค้าง
+    gachaServo.detach();
   }
 }
 
@@ -99,7 +100,7 @@ void clearBlackArea(Adafruit_GC9A01A &eye, int cx, int cy, int maxSize) {
   eye.fillRect(cx - maxSize, cy - maxSize, maxSize * 2 + 1, maxSize * 2 + 1, GC9A01A_BLACK);
 }
 
-// วาดจุดบอกความคืบหน้าจำนวน Token ด้านล่างจอ (เช่น 1/5, 2/5)
+// วาดจุดบอกความคืบหน้าจำนวน Token ด้านล่างจอ (เช่น 1/5 ... 5/5)
 void drawProgressDots(Adafruit_GC9A01A &eye, int current, int total) {
   int maxDots = (total > 10) ? 10 : total;
   int spacing = 16;
@@ -132,7 +133,7 @@ void drawEyeBlink(Adafruit_GC9A01A &eye) {
   eye.fillRoundRect(35, 112, 170, 16, 8, GC9A01A_WHITE);
 }
 
-// 5.3 Reaction ปกติ: ตายิ้มเรืองแสง (ตอนแปะยังไม่ครบ)
+// 5.3 ตายิ้มเรืองแสง (จังหวะเคี้ยว Token)
 void drawEyeSmileBase(Adafruit_GC9A01A &eye) {
   eye.fillScreen(GC9A01A_BLACK);
   eye.drawCircle(120, 120, 114, 0x0339);
@@ -260,7 +261,7 @@ void triggerRewardSequence(unsigned long now) {
   servoStage = 0;
   setBothEyesRewardStart();
   playSound(SND_REWARD);
-  Serial.println("[REWARD] Goal reached! Big reaction & fast Gacha dispense...");
+  Serial.println("[REWARD] Chew finished -> Starting Big reaction & Gacha dispense!");
 }
 
 // ==========================================
@@ -270,13 +271,13 @@ void setup() {
   Serial.begin(115200);
   Serial.println("\n=== Routine Monster Booting ===");
 
-  // ตั้งค่า Servo ให้อยู่ตำแหน่งเริ่มต้น 0 องศา แล้วตัดพักสัญญาณ
+  // ตั้งค่า Servo ให้อยู่ตำแหน่งปิดช่อง (180 องศา) แล้วตัดพักสัญญาณ
   ESP32PWM::allocateTimer(0);
   attachGachaServo();
   gachaServo.write(SERVO_CLOSE_ANGLE);
   delay(500);
   detachGachaServo();
-  Serial.println("[OK] Gacha Servo Ready (0 deg)");
+  Serial.printf("[OK] Gacha Servo Ready (%d deg)\n", SERVO_CLOSE_ANGLE);
 
   // ตั้งค่าจอตาคู่ GC9A01
   SPI.begin(18, 19, 23);
@@ -365,16 +366,13 @@ void loop() {
         tokenCount++;
         Serial.printf("[PROGRESS] Tokens: %d / %d\n", tokenCount, targetTokens);
 
-        if (tokenCount >= targetTokens) {
-          triggerRewardSequence(now);
-        } else {
-          currentState = STATE_CHEWING;
-          stateStartTime = now;
-          lastAnimTime = now;
-          animToggle = true;
-          setBothEyesSmileStart();
-          playSound(SND_CHEW);
-        }
+        // เข้าโหมดเคี้ยวก่อนทุกครั้ง (รวมถึงเหรียญครั้งสุดท้าย)
+        currentState = STATE_CHEWING;
+        stateStartTime = now;
+        lastAnimTime = now;
+        animToggle = true;
+        setBothEyesSmileStart();
+        playSound(SND_CHEW);
       }
       break;
     }
@@ -387,36 +385,39 @@ void loop() {
         lastAnimTime = now;
       }
 
-      if (now - stateStartTime >= 1800) {
-        currentState = STATE_IDLE;
-        animToggle = false;
-        lastAnimTime = now;
-        setBothEyesOpen();
+      // พอเคี้ยวครบเวลาที่กำหนด: ถ้าครบจำนวน Token แล้วให้ต่อด้วย Big Reaction ทันที
+      if (now - stateStartTime >= CHEW_DURATION_MS) {
+        if (tokenCount >= targetTokens) {
+          triggerRewardSequence(now);
+        } else {
+          currentState = STATE_IDLE;
+          animToggle = false;
+          lastAnimTime = now;
+          setBothEyesOpen();
+        }
       }
       break;
     }
 
     case STATE_REWARD: {
-      // จังหวะการทำงานเทียบเท่า write(180) -> delay(2000) -> write(0) -> delay(2000)
       if (servoStage == 0) {
         attachGachaServo();
-        gachaServo.write(SERVO_OPEN_ANGLE); // หมุนเต็มสปีดไป 180°
+        gachaServo.write(SERVO_OPEN_ANGLE); // หมุนจ่ายกาชาปอง (0°)
         servoStageTime = now;
         servoStage = 1;
-        Serial.println("[SERVO] write(180) -> waiting 2000ms");
+        Serial.printf("[SERVO] Move to %d deg -> waiting %lums\n", SERVO_OPEN_ANGLE, SERVO_OPEN_MS);
       } 
       else if (servoStage == 1 && (now - servoStageTime >= SERVO_OPEN_MS)) {
-        gachaServo.write(SERVO_CLOSE_ANGLE); // หมุนเต็มสปีดกลับ 0°
+        gachaServo.write(SERVO_CLOSE_ANGLE); // หมุนกลับตำแหน่งปิด (180°)
         servoStageTime = now;
         servoStage = 2;
-        Serial.println("[SERVO] write(0) -> waiting 2000ms");
+        Serial.printf("[SERVO] Return to %d deg -> waiting %lums\n", SERVO_CLOSE_ANGLE, SERVO_CLOSE_MS);
       } 
       else if (servoStage == 2 && (now - servoStageTime >= SERVO_CLOSE_MS)) {
         detachGachaServo(); // ตัดสัญญาณพักมอเตอร์เมื่อครบจังหวะ
         servoStage = 3;
       }
 
-      // อัปเดตประกายดาวในรูม่านตาและวงแหวนขอบจอทุก 130ms ตลอด 4 วินาที
       if (now - lastAnimTime >= 130) {
         animToggle = !animToggle;
         updateRewardSparkles(tftL, animToggle);
