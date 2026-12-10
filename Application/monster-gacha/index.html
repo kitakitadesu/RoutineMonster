@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monster Gacha Controller</title>
+<link rel="stylesheet" href="css/style.css?v=11">
+</head>
+<body>
+<header>
+  <h1><img class="mascot" src="img/monster.svg" alt="">Routine Monster · กาชาปองมอนสเตอร์</h1>
+  <div class="conn"><span class="dot" id="connDot"></span><span id="connText">ยังไม่เชื่อมต่อ</span></div>
+  <button class="btn" id="btnLock">🔒 Admin</button>
+</header>
+
+<nav>
+  <button data-tab="gacha" class="active">🎁 กาชาปองและรางวัล</button>
+  <button data-tab="monster">👀 ปรับแต่งมอนสเตอร์</button>
+  <button data-tab="progress">🔥 Streak และประวัติ</button>
+  <button data-tab="settings" class="admin-only">⚙️ การเชื่อมต่อ</button>
+  <button data-tab="admin" class="admin-only">🛡️ Admin</button>
+</nav>
+
+<main>
+  <div class="alert warn" id="noPwBanner">⚠️ ยังไม่ได้ตั้งรหัส Admin — ใครก็แก้ค่าได้ ไปตั้งรหัสที่แท็บ <b>🛡️ Admin</b></div>
+  <div class="alert info" id="kidBanner">🔒 โหมดเด็ก · แต่งตามอนสเตอร์ได้ที่แท็บ <b>👀 ปรับแต่งมอนสเตอร์</b> · ตั้งค่าอื่นให้กด <b>Admin</b> มุมขวาบนแล้วใส่รหัส</div>
+  <div class="alert bad" id="alertEmpty">⛔ ลูกกาชาปองหมดโหลแล้ว เติมลูกบอลก่อนจึงจะจ่ายรางวัลได้</div>
+  <div class="alert warn" id="alertLow"></div>
+
+  <!-- ============ TAB: GACHA ============ -->
+  <section class="tab active" id="tab-gacha">
+    <div class="grid">
+      <div class="card">
+        <h2>แต้มสะสม</h2>
+        <p class="sub">ครบเกณฑ์เมื่อไร Servo จะหมุน 180° จ่ายลูกกาชาปองให้อัตโนมัติ</p>
+        <div class="stat"><span id="ptNow">0</span> <small>/ <span id="ptNeed">5</span> แต้ม</small></div>
+        <div class="bar"><div id="ptBar" style="width:0"></div></div>
+        <div class="admin-edit">
+          <label>เกณฑ์ปลดล็อก (แต้มต่อการหมุน 1 ครั้ง)</label>
+          <input type="number" id="threshold" min="1" value="5">
+        </div>
+        <div class="admin-only">
+          <label>ทดลองป้อนเหรียญ (จำลองการสแกน)</label>
+          <div class="coinbtns" id="simCoins"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>ลูกกาชาปองในโหล</h2>
+        <p class="sub">นับถอยหลังอัตโนมัติทุกครั้งที่ Servo ทำงาน</p>
+        <div class="stat"><span id="stockNow">0</span> <small>ลูกเหลือ</small></div>
+        <div class="bar"><div id="stockBar" style="width:0"></div></div>
+        <div class="row admin-edit">
+          <div><label>แจ้งเตือนเมื่อเหลือ ≤</label><input type="number" id="lowAt" min="0" value="3"></div>
+          <div><label>ความจุโหล</label><input type="number" id="capacity" min="1" value="20"></div>
+        </div>
+        <p class="muted" style="margin-top:12px">เติมลูกบอลแล้ว? แก้จำนวนในตารางรางวัลด้านล่าง หรือกด "เติมเต็มโหล"</p>
+      </div>
+
+      <div class="card admin-only">
+        <h2>จ่ายรางวัลพิเศษ (Manual)</h2>
+        <p class="sub">สั่ง Servo หมุนทันที ไม่ใช้แต้ม</p>
+        <label>เหตุผล</label>
+        <select id="manualReason">
+          <option value="mission">ทำภารกิจพิเศษสำเร็จ</option>
+          <option value="test">ทดสอบกลไกจ่ายลูกบอล</option>
+        </select>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:12px">
+          <input type="checkbox" id="testNoStock"> โหมดทดสอบ: ไม่หักสต็อก
+        </label>
+        <div style="margin-top:14px"><button class="btn pri big" id="btnManual">🎰 หมุน Servo จ่าย 1 ลูก</button></div>
+        <p class="muted" id="lastPrize" style="margin-top:10px"></p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="row" style="justify-content:space-between">
+        <div><h2>รายการรางวัลในแคปซูล</h2><p class="sub" style="margin:0">สุ่มรางวัลตามจำนวนที่เหลือของแต่ละชนิด</p></div>
+        <div class="admin-only" style="flex:0 0 auto;display:flex;gap:6px">
+          <button class="btn" id="btnRefill">เติมเต็มโหล</button>
+          <button class="btn pri" id="btnAddPrize">+ เพิ่มรางวัล</button>
+        </div>
+      </div>
+      <table class="admin-edit" style="margin-top:12px">
+        <thead><tr><th>ชื่อรางวัล</th><th style="width:120px">จำนวนในโหล</th><th style="width:60px"></th></tr></thead>
+        <tbody id="prizeBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ TAB: MONSTER ============ -->
+  <section class="tab" id="tab-monster">
+    <div class="grid">
+      <div class="card">
+        <h2>ตัวอย่างดวงตา (GC9A01 ×2)</h2>
+        <p class="sub" id="eyeStatus">จอกลมคู่ 240×240</p>
+        <div class="eyes"><canvas id="eyeL" width="240" height="240"></canvas><canvas id="eyeR" width="240" height="240"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>ธีมดวงตา</h2>
+        <p class="sub">เลือกแล้วส่งไปที่หุ่นทันที · เด็กแต่งเองได้ ✨</p>
+        <div class="eye-controls"><!-- เด็กแต่งตาได้ ไม่ต้องใช้รหัส -->
+        <label>รูปแบบดวงตา</label>
+        <div class="chips" id="themeChips"></div>
+        <label>แอนิเมชัน</label>
+        <div class="chips" id="animChips"></div>
+        <label>สีม่านตา</label>
+        <div class="row">
+          <input type="color" id="irisColor" value="#3fa9f5" style="flex:0 0 70px">
+          <div class="chips" id="irisPresets"></div>
+        </div>
+        </div>
+        <label>ดูตัวอย่างรีแอคชั่นของธีมนี้</label>
+        <div class="row"><button class="btn" id="btnPrevChew">😋 ตอนเคี้ยวเหรียญ</button><button class="btn" id="btnPrevReward">🎉 ตอนได้รางวัล</button></div>
+        <div class="admin-only">
+          <label>🛡️ สั่งท่าทันที (Admin) · หุ่นสุ่มเล่นเองทุก 8–15 วินาทีอยู่แล้ว</label>
+          <div class="chips" id="posePlay"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>ตั้งเวลาหลับ (Sleep Schedule)</h2>
+        <p class="sub">จอแสดงตาหลับ และปิดเสียงเอฟเฟกต์</p>
+        <div class="admin-edit">
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sleepOn"> เปิดใช้งานเวลาหลับ</label>
+        <div class="row">
+          <div><label>เริ่มหลับ</label><input type="time" id="sleepStart" value="20:30"></div>
+          <div><label>ตื่น</label><input type="time" id="sleepEnd" value="07:00"></div>
+        </div>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="sleepMute" checked> ปิดเสียงเอฟเฟกต์ระหว่างหลับ</label>
+        </div>
+        <p class="muted" id="sleepState" style="margin-top:12px"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ TAB: PROGRESS ============ -->
+  <section class="tab" id="tab-progress">
+    <div class="grid">
+      <div class="card">
+        <h2>Streak</h2>
+        <p class="sub">นับวันที่ป้อนเหรียญอย่างน้อย 1 ครั้งติดต่อกัน</p>
+        <div class="row">
+          <div><div class="stat" id="dayStreak">0</div><span class="muted">วันติดต่อกัน 🔥</span></div>
+          <div><div class="stat" id="weekStreak">0</div><span class="muted">สัปดาห์ติดต่อกัน</span></div>
+          <div><div class="stat" id="bestStreak">0</div><span class="muted">สถิติสูงสุด (วัน)</span></div>
+        </div>
+        <label>28 วันล่าสุด</label>
+        <div class="heat" id="heat"></div>
+      </div>
+      <div class="card">
+        <h2>เลเวลมอนสเตอร์</h2>
+        <p class="sub">ได้ XP จากแต้ม + โบนัส streak รายวัน</p>
+        <div class="stat">Lv.<span id="lvl">1</span> <small id="lvlName"></small></div>
+        <div class="bar"><div id="xpBar" style="width:0"></div></div>
+        <p class="muted" id="xpText"></p>
+        <label>ท่าทางที่ปลดล็อกบนหน้าจอ</label>
+        <div class="chips" id="poseChips"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="row" style="justify-content:space-between">
+        <div><h2>ประวัติการสแกน (Activity Log)</h2><p class="sub" style="margin:0">เวลาและชนิดเหรียญที่ป้อนเข้าปากมอนสเตอร์</p></div>
+        <div style="flex:0 0 auto;display:flex;gap:6px">
+          <select id="logFilter" style="width:auto"><option value="all">ทั้งหมด</option><option value="coin">เฉพาะเหรียญ</option><option value="dispense">เฉพาะการจ่าย</option><option value="admin">เฉพาะ Admin</option></select>
+          <button class="btn admin-only" id="btnCsv">ส่งออก CSV</button>
+          <button class="btn bad admin-only" id="btnClearLog">ล้าง</button>
+        </div>
+      </div>
+      <p class="muted" id="logSummary" style="margin-top:10px"></p>
+      <table style="margin-top:6px">
+        <thead><tr><th>วันเวลา</th><th>เหตุการณ์</th><th>รายละเอียด</th><th>แต้ม</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ TAB: SETTINGS ============ -->
+  <section class="tab admin-only" id="tab-settings">
+    <div class="grid">
+      <div class="card">
+        <h2>การเชื่อมต่อ Bluetooth</h2>
+        <p class="sub">เว็บคุยกับหุ่นผ่าน Bluetooth (ไม่ต้องใช้ WiFi)</p>
+        <label>โหมด</label>
+        <select id="connMode">
+          <option value="ble">🔵 Bluetooth (หุ่นจริง)</option>
+          <option value="mock">จำลอง (ไม่ต่อหุ่น)</option>
+        </select>
+        <div style="margin-top:12px"><button class="btn pri" id="btnConnect">🔵 เชื่อมต่อ / บันทึก</button></div>
+        <p class="muted" style="margin-top:14px">
+          กดเชื่อมต่อ → เลือก <b>RoutineMonster</b> → Pair<br>
+          ใช้ได้กับ Chrome / Edge บนคอมหรือ Android (iPhone ใช้ไม่ได้) · ต้องเปิด Bluetooth ของเครื่องก่อน<br>
+          หลุดแล้วเว็บจะต่อใหม่เอง · ถ้าเปิดเว็บใหม่แล้วไม่ต่อ ให้แตะป้ายสถานะมุมขวาบน
+        </p>
+      </div>
+      <div class="card">
+        <h2>ชนิดเหรียญ</h2>
+        <p class="sub">รหัสต้องตรงกับที่เซ็นเซอร์/RFID ส่งมา</p>
+        <table>
+          <thead><tr><th style="width:80px">รหัส</th><th>กิจวัตร</th><th style="width:70px">แต้ม</th><th style="width:40px"></th></tr></thead>
+          <tbody id="coinBody"></tbody>
+        </table>
+        <div style="margin-top:10px"><button class="btn" id="btnAddCoin">+ เพิ่มชนิดเหรียญ</button></div>
+      </div>
+      <div class="card">
+        <h2>ข้อมูล</h2>
+        <p class="sub">ข้อมูลเก็บในเบราว์เซอร์นี้ (localStorage)</p>
+        <div class="row"><button class="btn" id="btnExport">สำรอง JSON</button><button class="btn bad" id="btnReset">รีเซ็ตทั้งหมด</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ TAB: ADMIN ============ -->
+  <section class="tab admin-only" id="tab-admin">
+    <div class="grid">
+      <div class="card">
+        <h2>ปรับแต้มสะสม</h2>
+        <p class="sub">เพิ่ม/ลดแต้มเองโดยไม่ต้องแปะเหรียญ (ถึงเกณฑ์จะจ่ายกาชาปองอัตโนมัติ)</p>
+        <div class="stat"><span id="admPts">0</span> <small>/ <span id="admPtsNeed">5</span> แต้ม</small></div>
+        <div class="coinbtns" id="admPtsBtns" style="margin-top:10px">
+          <button class="btn" data-pts="-5">−5</button><button class="btn" data-pts="-1">−1</button>
+          <button class="btn" data-pts="1">+1</button><button class="btn" data-pts="5">+5</button>
+        </div>
+        <label>ตั้งแต้มเป็น</label>
+        <div class="row"><input type="number" id="admPtsSet" min="0"><button class="btn pri" id="admPtsBtn" style="flex:0 0 auto">ตั้งค่า</button></div>
+      </div>
+      <div class="card">
+        <h2>เพิ่มเลเวลมอนสเตอร์</h2>
+        <p class="sub">ข้ามเลเวลหรือปรับ XP ได้ทันที</p>
+        <div class="stat">Lv.<span id="admLvl">1</span> <small id="admLvlName"></small></div>
+        <p class="muted" id="admXp"></p>
+        <div class="coinbtns" id="admXpBtns">
+          <button class="btn" id="admLvlDown">⬇️ ลด 1 เลเวล</button>
+          <button class="btn pri" id="admLvlUp">⬆️ เพิ่ม 1 เลเวล</button>
+          <button class="btn" data-xp="-10">−10 XP</button><button class="btn" data-xp="10">+10 XP</button>
+        </div>
+        <label>ตั้ง XP เป็น</label>
+        <div class="row"><input type="number" id="admXpSet" min="0"><button class="btn pri" id="admXpBtn" style="flex:0 0 auto">ตั้งค่า</button></div>
+      </div>
+      <div class="card">
+        <h2>รหัส Admin</h2>
+        <p class="sub" id="admPwSub">ตั้งรหัสเพื่อล็อกไม่ให้เด็กแก้ค่า</p>
+        <label>รหัสใหม่ (อย่างน้อย 4 ตัว)</label>
+        <input type="password" id="admPw1" autocomplete="new-password">
+        <label>ยืนยันรหัส</label>
+        <input type="password" id="admPw2" autocomplete="new-password">
+        <div style="margin-top:10px"><button class="btn pri" id="admPwBtn">บันทึกรหัส</button></div>
+        <label>ล็อกอัตโนมัติเมื่อไม่ได้ใช้งาน</label>
+        <select id="admAuto">
+          <option value="5">5 นาที</option><option value="10">10 นาที</option>
+          <option value="30">30 นาที</option><option value="0">ไม่ล็อกอัตโนมัติ</option>
+        </select>
+        <div style="margin-top:10px"><button class="btn" id="admLockNow">🔒 ล็อกตอนนี้</button></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="row" style="justify-content:space-between">
+        <div><h2>ตารางเลเวล</h2><p class="sub" style="margin:0">เพิ่มเลเวลใหม่ ตั้งชื่อ XP ที่ต้องใช้ และท่าทางที่ปลดล็อก</p></div>
+        <div style="flex:0 0 auto"><button class="btn pri" id="btnAddLevel">+ เพิ่มเลเวล</button></div>
+      </div>
+      <table style="margin-top:12px">
+        <thead><tr><th style="width:50px">Lv</th><th>ชื่อเลเวล</th><th style="width:110px">XP ที่ต้องใช้</th><th>ชื่อท่าที่ปลดล็อก</th><th style="width:170px">ท่าบนจอหุ่น</th><th style="width:50px"></th></tr></thead>
+        <tbody id="levelBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="pwModal">
+  <div class="card">
+    <h2>🔐 ปลดล็อก Admin</h2>
+    <p class="sub">ใส่รหัส Admin เพื่อแก้ไขการตั้งค่า</p>
+    <input type="password" id="pwInput" placeholder="รหัส Admin" autocomplete="current-password">
+    <p class="muted" id="pwErr" style="color:var(--bad);min-height:18px;margin:8px 0"></p>
+    <div class="row"><button class="btn" id="pwCancel">ยกเลิก</button><button class="btn pri" id="pwOk">ปลดล็อก</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="js/app.js?v=11"></script>
+<img class="peek" src="img/monster.svg" alt="">
+</body>
+</html>

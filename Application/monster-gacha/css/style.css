@@ -1,0 +1,114 @@
+/* ===== ธีมการ์ดมอนสเตอร์: เขียวมิ้นต์ + ขอบม่วงลาเวนเดอร์ + เขาสีครีม ===== */
+@import url('https://fonts.googleapis.com/css2?family=Mitr:wght@400;500;600&family=Itim&display=swap');
+:root{
+  --bg:#eef8f6; --card:#fdfcff; --ink:#2f2b4a; --muted:#77729a; --line:#dcd8f0;
+  --frame:#7d78b8; --frame-soft:#e4e1f5;
+  --mon:#4fb8ad; --mon-dark:#2f8f86; --mon-soft:#d9f2ee;
+  --horn:#f1e6c6; --horn-dark:#c9b98c; --cheek:#f7b6c4;
+  --pri:#4fb8ad; --pri-soft:#d9f2ee; --ok:#2fa36b; --warn:#e09a1a; --bad:#e05a5a;
+  --radius:22px;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Itim","Mitr","Noto Sans Thai","Segoe UI",system-ui,sans-serif;color:var(--ink);font-size:16px;
+  background:
+    radial-gradient(circle at 12% 18%, #fff 0 2px, transparent 3px),
+    radial-gradient(circle at 78% 62%, #fff 0 2px, transparent 3px),
+    radial-gradient(circle at 45% 85%, #cfeee8 0 3px, transparent 4px),
+    linear-gradient(180deg,#e3f5f1 0%, #f3f1fb 100%);
+  background-size:180px 180px,220px 220px,260px 260px,100% 100%;background-attachment:fixed;min-height:100vh}
+h1,h2,.stat,nav button,button.btn{font-family:"Mitr","Itim",sans-serif}
+
+/* ส่วนหัว */
+header{background:linear-gradient(135deg,var(--mon) 0%,#6cc9bf 60%,#8ad6cc 100%);color:#fff;padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:5;
+  border-bottom:5px solid var(--frame);box-shadow:0 4px 0 rgba(125,120,184,.25)}
+header h1{font-size:21px;margin:0;flex:1;display:flex;align-items:center;gap:10px;text-shadow:0 2px 0 var(--mon-dark);letter-spacing:.3px}
+header h1 .mascot{width:54px;height:54px;flex:none;filter:drop-shadow(0 2px 0 rgba(0,0,0,.15));animation:bob 2.4s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-4px) rotate(-3deg)}}
+.conn{display:flex;align-items:center;gap:8px;font-size:13px;color:#fff;background:rgba(255,255,255,.22);padding:6px 12px;border-radius:99px}
+.dot{width:11px;height:11px;border-radius:50%;background:#ccc;border:2px solid #fff}
+.dot.on{background:#3ddc84} .dot.mock{background:#ffc44d}
+header #btnLock{background:var(--horn);color:var(--ink);box-shadow:0 3px 0 var(--horn-dark)}
+
+/* แท็บ = แถบการ์ด */
+nav{display:flex;gap:8px;padding:16px 20px 0;max-width:1100px;margin:0 auto;flex-wrap:wrap}
+nav button{border:3px solid var(--frame);background:var(--card);padding:9px 16px;border-radius:16px;font-size:15px;color:var(--frame);cursor:pointer;box-shadow:0 4px 0 var(--frame-soft);transition:transform .12s}
+nav button:hover{transform:translateY(-2px)}
+nav button.active{background:var(--frame);color:#fff;box-shadow:0 4px 0 #5b5797}
+main{max-width:1100px;margin:0 auto;padding:18px 20px 90px}
+.tab{display:none} .tab.active{display:block;animation:pop .25s ease}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}}
+.grid{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+
+/* การ์ด: ขอบม่วงหนา มุมโค้ง หัวการ์ดเป็นแถบลาเวนเดอร์ */
+.card{background:var(--card);border:5px solid var(--frame);border-radius:var(--radius);padding:0 18px 18px;position:relative;box-shadow:0 6px 0 var(--frame-soft);overflow:hidden}
+.card::after{content:"✦";position:absolute;top:10px;right:14px;color:var(--horn-dark);font-size:16px;opacity:.7}
+.card h2{font-size:18px;margin:0 -18px 10px;padding:11px 18px 9px;background:var(--frame-soft);border-bottom:3px solid var(--frame);color:var(--ink);font-weight:600}
+.card p.sub{margin:0 0 14px;color:var(--muted);font-size:14px}
+label{display:block;font-size:14px;color:var(--muted);margin:12px 0 5px}
+input,select{font:inherit;padding:8px 12px;border:2.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);width:100%;transition:border-color .15s}
+input:focus,select:focus{outline:none;border-color:var(--mon)}
+input[type=color]{padding:3px;height:40px}
+input[type=checkbox]{width:auto;accent-color:var(--mon)}
+.row{display:flex;gap:8px;align-items:center}
+.row > *{flex:1}
+
+/* ปุ่มนูนแบบของเล่น */
+button.btn{font-size:15px;border:0;border-radius:14px;padding:9px 15px;cursor:pointer;background:var(--mon-soft);color:var(--mon-dark);font-weight:500;box-shadow:0 4px 0 #b4e2db;transition:transform .08s,box-shadow .08s}
+button.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #b4e2db}
+button.btn.pri{background:var(--mon);color:#fff;box-shadow:0 4px 0 var(--mon-dark)}
+button.btn.pri:active{box-shadow:0 1px 0 var(--mon-dark)}
+button.btn.bad{background:#fde6e9;color:var(--bad);box-shadow:0 4px 0 #f5c2c9}
+button.btn.big{padding:15px 18px;font-size:18px;width:100%}
+button.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+
+.stat{font-size:40px;font-weight:600;line-height:1.1;color:var(--mon-dark)}
+.stat small{font-size:15px;color:var(--muted);font-weight:400}
+.bar{height:18px;background:var(--frame-soft);border-radius:99px;overflow:hidden;margin:10px 0;border:2.5px solid var(--frame)}
+.bar > div{height:100%;background:repeating-linear-gradient(-45deg,var(--mon) 0 10px,#6fcfc4 10px 20px);border-radius:99px;transition:width .4s}
+
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-bottom:2px dashed var(--line)}
+th{color:var(--frame);font-weight:500;font-size:13px}
+td input{padding:5px 8px}
+
+.alert{border-radius:16px;padding:11px 16px;margin-bottom:14px;display:none;border:3px solid}
+.alert.show{display:block}
+.alert.warn{background:#fff6dd;color:#7a4e00;border-color:#f3d38a}
+.alert.bad{background:#fde8eb;color:#8a1f2f;border-color:#f2b4be}
+
+/* ตาหุ่น: หน้ามอนสเตอร์ */
+.eyes{margin-top:38px;display:flex;gap:22px;justify-content:center;background:radial-gradient(circle at 50% 30%,#5cc4b9,#2f8f86);border-radius:28px;padding:34px 20px 26px;position:relative;border:4px solid var(--mon-dark)}
+.eyes::before,.eyes::after{content:"";position:absolute;top:-30px;width:34px;height:46px;background:linear-gradient(var(--horn),var(--horn-dark));border-radius:50% 50% 40% 40%/80% 80% 20% 20%}
+.eyes::before{left:22%;transform:rotate(-18deg)} .eyes::after{right:22%;transform:rotate(18deg)}
+.eyes canvas{border-radius:50%;background:#000;width:150px;height:150px;border:6px solid #fff;box-shadow:0 0 0 4px var(--mon-dark)}
+.card:has(.eyes){overflow:visible}
+
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{padding:7px 13px;border-radius:99px;border:2.5px solid var(--line);font-size:14px;cursor:pointer;background:#fff;transition:transform .1s}
+.chip:hover{transform:translateY(-1px)}
+.chip.sel{border-color:var(--mon);background:var(--mon-soft);color:var(--mon-dark)}
+.chip.lock{opacity:.45;cursor:default}
+.heat{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:8px}
+.heat div{aspect-ratio:1;border-radius:8px;background:var(--frame-soft);font-size:10px;display:flex;align-items:center;justify-content:center;color:#fff}
+.muted{color:var(--muted);font-size:14px}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--frame);color:#fff;padding:11px 18px;border-radius:16px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;border:3px solid #fff;box-shadow:0 4px 0 #5b5797}
+.toast.show{opacity:1}
+.coinbtns{display:flex;flex-wrap:wrap;gap:6px}
+code{background:var(--frame-soft);padding:1px 6px;border-radius:6px;font-size:12px}
+
+/* มอนสเตอร์โผล่มุมจอ */
+.peek{position:fixed;right:18px;bottom:-14px;width:96px;z-index:4;pointer-events:none;animation:peek 4s ease-in-out infinite}
+@keyframes peek{0%,100%{transform:translateY(18px)}40%,70%{transform:translateY(0)}}
+@media (max-width:600px){.peek{width:70px}}
+
+/* ---- Admin lock ---- */
+body.locked .admin-only{display:none !important}
+body.locked .admin-edit{pointer-events:none;opacity:.55}
+.alert.info{background:var(--mon-soft);color:#1f6b64;border-color:#a9ddd5}
+body:not(.locked) #kidBanner{display:none !important}
+body.locked #kidBanner{display:block}
+#btnLock{white-space:nowrap}
+.modal{position:fixed;inset:0;background:rgba(47,43,74,.5);display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
+.modal.show{display:flex}
+.modal .card{width:100%;max-width:360px}
+header .conn{cursor:pointer}
