@@ -28,10 +28,14 @@ const Device = {
   async send(cmd, payload = {}){
     console.log('[Device] →', cmd, payload);
     if (this.mode === 'mock') return true;
-    try{
-      if (this.connected && this.bleRx) return await this.bleWrite(JSON.stringify({cmd, ...payload}) + '\n');
-    }catch(e){ console.warn(e); }
-    toast('ส่งคำสั่งไปหุ่นไม่สำเร็จ · ยังไม่ได้เชื่อม Bluetooth'); return false;
+    // ยังไม่ได้เชื่อม: ไม่ต้องเตือน พอเชื่อมแล้ว pushAll() จะส่งค่าล่าสุดทั้งหมดให้หุ่นเอง
+    if (!this.connected || !this.bleRx){
+      if (cmd === 'servo' || cmd === 'pose') toast('🔵 ยังไม่ได้เชื่อม Bluetooth · หุ่นยังไม่ได้รับคำสั่งนี้');   // คำสั่งที่ผู้ใช้กดเอง ต้องบอก
+      return false;
+    }
+    try{ return await this.bleWrite(JSON.stringify({cmd, ...payload}) + '\n'); }
+    catch(e){ console.warn(e); }
+    toast('ส่งคำสั่งไปหุ่นไม่สำเร็จ · ลองเชื่อม Bluetooth ใหม่'); return false;
   },
 
   /* ---- Bluetooth (BLE, Nordic UART) · ใช้ได้กับ Chrome / Edge บนคอมและ Android ---- */

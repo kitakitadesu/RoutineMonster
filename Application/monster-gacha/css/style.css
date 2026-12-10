@@ -112,3 +112,20 @@ body.locked #kidBanner{display:block}
 .modal.show{display:flex}
 .modal .card{width:100%;max-width:360px}
 header .conn{cursor:pointer}
+
+/* จอมือถือ: หัวเว็บกระชับ บรรทัดเดียว */
+header h1 .ttl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header h1 .ttl small{font-size:inherit}
+@media (max-width:640px){
+  header{padding:8px 12px;gap:8px}
+  header h1{font-size:17px;gap:8px;min-width:0}
+  header h1 .mascot{width:40px;height:40px}
+  header h1 .ttl small{display:none}
+  .conn{order:3;width:100%;justify-content:center;font-size:12px;padding:5px 10px}
+  header #btnLock{padding:7px 11px;font-size:14px}
+  nav{padding:12px 12px 0;gap:6px}
+  nav button{padding:7px 11px;font-size:14px}
+  main{padding:14px 12px 90px}
+  .grid{grid-template-columns:1fr}
+  .eyes canvas{width:120px;height:120px}
+}
