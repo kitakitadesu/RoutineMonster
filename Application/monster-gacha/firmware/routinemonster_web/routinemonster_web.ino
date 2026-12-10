@@ -102,7 +102,7 @@ int pendingDispense = 0;          // จำนวนลูกที่เว็�
 String dispenseReason = "local";
 
 // ---- ค่าที่ตั้งจากเว็บ (เก็บใน Preferences) ----
-String   eyeTheme  = "classic";   // classic / cat / cyborg / heart
+String   eyeTheme  = "classic";   // classic / cat / cyborg / heart / ring (เนตรวงแหวน)
 String   eyeAnim   = "look";      // look / blink / wiggle / still
 uint16_t irisColor = GC9A01A_CYAN;
 bool     sleepEnabled = true;
@@ -225,10 +225,77 @@ void drawProgressDots(Adafruit_GC9A01A &eye, int current, int total) {
   }
 }
 
+// ---- เนตรวงแหวน (ring): ม่านตาแดง + จุดลูกน้ำ 3 จุด / ร่างกลีบดาว ----
+const uint16_t R_RED = 0xD000, R_DARK = 0x7800, R_DEEP = 0x5000;
+float ringSpin(float speed) { return millis() * speed; }   // มุมหมุนตามเวลา (สองตาหมุนพร้อมกัน)
+
+// จุดลูกน้ำ (tomoe): หัวกลม + หางโค้งเรียวลง
+void drawTomoe(Adafruit_GC9A01A &eye, float x, float y, float s, float ang, uint16_t color) {
+  for (int j = 10; j >= 1; j--) {
+    float a = ang + j * 0.25, d = s * (0.55 + j * 0.1);
+    int r = (int)(s * (1 - j / 11.0) * 0.75 + 0.5); if (r < 1) r = 1;
+    eye.fillCircle(x + cos(a) * d, y + sin(a) * d, r, color);
+  }
+  eye.fillCircle(x, y, (int)s, color);
+}
+
+// ม่านตาแดง + วงด้านใน + จุดลูกน้ำ 3 จุดหมุนรอบ
+void drawRingIris(Adafruit_GC9A01A &eye, int cx, int cy, int r, float spin) {
+  eye.fillCircle(cx, cy, r, R_RED);
+  eye.drawCircle(cx, cy, r, R_DARK); eye.drawCircle(cx, cy, r - 1, R_DARK);
+  int rr = r * 6 / 10;
+  eye.drawCircle(cx, cy, rr, R_DEEP); eye.drawCircle(cx, cy, rr - 1, R_DEEP);
+  eye.fillCircle(cx, cy, r * 22 / 100, GC9A01A_BLACK);
+  for (int k = 0; k < 3; k++) {
+    float a = spin + k * 2.0944;
+    drawTomoe(eye, cx + cos(a) * rr, cy + sin(a) * rr, r * 0.13, a + 2.0, GC9A01A_BLACK);
+  }
+}
+
+// กลีบรูปเลนส์ (ใช้ทำร่างกลีบดาว)
+void lensPoint(int i, int n, float len, float w, bool upper, float &x, float &y) {
+  float u = -1 + 2.0 * i / n;
+  x = u * len; y = (upper ? 1 : -1) * w * (1 - u * u);
+}
+void fillLens(Adafruit_GC9A01A &eye, int cx, int cy, float len, float w, float ang, uint16_t color, uint16_t edge) {
+  const int N = 14; float ca = cos(ang), sa = sin(ang);
+  float px[2 * N], py[2 * N];
+  for (int i = 0; i < N; i++) { float x, y; lensPoint(i, N, len, w, true, x, y);  px[i] = x; py[i] = y; }
+  for (int i = 0; i < N; i++) { float x, y; lensPoint(N - i, N, len, w, false, x, y); px[N + i] = x; py[N + i] = y; }
+  int sx[2 * N], sy[2 * N];
+  for (int i = 0; i < 2 * N; i++) { sx[i] = cx + px[i] * ca - py[i] * sa; sy[i] = cy + px[i] * sa + py[i] * ca; }
+  for (int i = 0; i < 2 * N; i++) {
+    int j = (i + 1) % (2 * N);
+    eye.fillTriangle(cx, cy, sx[i], sy[i], sx[j], sy[j], color);
+  }
+  for (int i = 0; i < 2 * N; i++) {
+    int j = (i + 1) % (2 * N);
+    eye.drawLine(sx[i], sy[i], sx[j], sy[j], edge);
+    eye.drawLine(sx[i] + 1, sy[i], sx[j] + 1, sy[j], edge);
+  }
+}
+// ร่างกลีบดาว: กลีบเลนส์ 3 อันไขว้กัน (6 แฉก) + แกนกลางแดงเข้ม + รูม่านตาดำ
+void drawRingStar(Adafruit_GC9A01A &eye, int cx, int cy, int r, float ang) {
+  eye.fillCircle(cx, cy, r, GC9A01A_BLACK);
+  for (int k = 0; k < 3; k++) fillLens(eye, cx, cy, r * 0.97, r * 0.36, ang + k * 1.0472, R_RED, GC9A01A_BLACK);
+  for (int k = 0; k < 3; k++) fillLens(eye, cx, cy, r * 0.97, r * 0.36, ang + k * 1.0472, R_RED, GC9A01A_BLACK); // วาดซ้ำให้เส้นไขว้ชัด
+  eye.fillCircle(cx, cy, r * 30 / 100, R_DARK);
+  eye.fillCircle(cx, cy, r * 13 / 100, GC9A01A_BLACK);
+}
+
 // 5.1 ตาปกติ ตามธีมที่เลือกจากเว็บ
 //     full=false ใช้ตอนกลอกตา: ไม่ล้างทั้งจอ ลดการกระพริบของภาพ
 void drawEyeOpen(Adafruit_GC9A01A &eye, bool full = true) {
   int cx = 120 + lookX, cy = 120 + lookY;
+
+  if (eyeTheme == "ring") {                             // เนตรวงแหวน
+    if (full) eye.fillScreen(GC9A01A_BLACK);
+    else eye.fillCircle(120, 120, 112, GC9A01A_BLACK);
+    eye.drawCircle(120, 120, 112, R_DEEP);
+    drawRingIris(eye, cx, cy, 90, ringSpin(0.0015));
+    eye.fillCircle(cx - 32, cy - 36, 6, GC9A01A_WHITE);
+    return;
+  }
 
   if (eyeTheme == "cyborg") {
     if (full) eye.fillScreen(GC9A01A_BLACK);
@@ -272,7 +339,7 @@ void drawEyeOpen(Adafruit_GC9A01A &eye, bool full = true) {
 // 5.2 กะพริบตา
 void drawEyeBlink(Adafruit_GC9A01A &eye) {
   eye.fillScreen(GC9A01A_BLACK);
-  eye.fillRoundRect(35, 112, 170, 16, 8, eyeTheme == "cyborg" ? irisColor : GC9A01A_WHITE);
+  eye.fillRoundRect(35, 112, 170, 16, 8, eyeTheme == "cyborg" ? irisColor : (eyeTheme == "ring" ? R_RED : GC9A01A_WHITE));
 }
 
 // 5.3 ตาหลับ (Sleep Schedule)
@@ -480,27 +547,54 @@ void updateHeartReward(Adafruit_GC9A01A &eye, bool frame) {
   }
 }
 
+// ---- RING (เนตรวงแหวน) ----
+void drawRingChewBase(Adafruit_GC9A01A &eye) {
+  eye.fillScreen(GC9A01A_BLACK);
+  eye.fillRoundRect(22, 158, 28, 11, 5, 0xF810);     // แก้มชมพูนิดๆ ให้ยังน่ารัก
+  eye.fillRoundRect(190, 158, 28, 11, 5, 0xF810);
+  drawProgressDots(eye, tokenCount, targetTokens);
+}
+void updateRingChew(Adafruit_GC9A01A &eye, bool frame) {
+  // จุดลูกน้ำหมุนเร็ว + ม่านตาเต้นตุบ
+  drawRingIris(eye, 120, 100, frame ? 76 : 70, ringSpin(0.008));
+  if (!frame) for (int r = 71; r <= 77; r++) eye.drawCircle(120, 100, r, GC9A01A_BLACK);  // ลบขอบตอนหดเล็ก
+}
+void drawRingRewardBase(Adafruit_GC9A01A &eye) {
+  eye.fillScreen(GC9A01A_BLACK);
+}
+void updateRingReward(Adafruit_GC9A01A &eye, bool frame) {
+  // เปลี่ยนร่างเป็นกลีบดาว หมุน + วงแสงกะพริบ
+  drawRingStar(eye, 120, 120, 100, ringSpin(0.004));
+  uint16_t a = frame ? R_RED : GC9A01A_WHITE, b = frame ? GC9A01A_WHITE : R_RED;
+  for (int r = 106; r <= 108; r++) eye.drawCircle(120, 120, r, a);
+  for (int r = 112; r <= 114; r++) eye.drawCircle(120, 120, r, b);
+}
+
 // ---- ตัวเลือกตามธีม ----
 void drawChewBase(Adafruit_GC9A01A &eye) {
-  if      (eyeTheme == "cat")    drawCatChewBase(eye);
+  if      (eyeTheme == "ring")   drawRingChewBase(eye);
+  else if (eyeTheme == "cat")    drawCatChewBase(eye);
   else if (eyeTheme == "cyborg") drawCyborgChewBase(eye);
   else if (eyeTheme == "heart")  drawHeartChewBase(eye);
   else                           drawEyeSmileBase(eye);
 }
 void updateChew(Adafruit_GC9A01A &eye, bool frame) {
-  if      (eyeTheme == "cat")    updateCatChew(eye, frame);
+  if      (eyeTheme == "ring")   updateRingChew(eye, frame);
+  else if (eyeTheme == "cat")    updateCatChew(eye, frame);
   else if (eyeTheme == "cyborg") updateCyborgChew(eye, frame);
   else if (eyeTheme == "heart")  updateHeartChew(eye, frame);
   else                           updateSmileSparkles(eye, frame);
 }
 void drawRewardBase(Adafruit_GC9A01A &eye) {
-  if      (eyeTheme == "cat")    drawCatRewardBase(eye);
+  if      (eyeTheme == "ring")   drawRingRewardBase(eye);
+  else if (eyeTheme == "cat")    drawCatRewardBase(eye);
   else if (eyeTheme == "cyborg") drawCyborgRewardBase(eye);
   else if (eyeTheme == "heart")  drawHeartRewardBase(eye);
   else                           drawEyeRewardBase(eye);
 }
 void updateReward(Adafruit_GC9A01A &eye, bool frame) {
-  if      (eyeTheme == "cat")    updateCatReward(eye, frame);
+  if      (eyeTheme == "ring")   updateRingReward(eye, frame);
+  else if (eyeTheme == "cat")    updateCatReward(eye, frame);
   else if (eyeTheme == "cyborg") updateCyborgReward(eye, frame);
   else if (eyeTheme == "heart")  updateHeartReward(eye, frame);
   else                           updateRewardSparkles(eye, frame);
@@ -545,6 +639,7 @@ int themeIdx() {
   if (eyeTheme == "cat")    return 1;
   if (eyeTheme == "cyborg") return 2;
   if (eyeTheme == "heart")  return 3;
+  if (eyeTheme == "ring")   return 4;
   return 0;
 }
 const uint16_t C_PINK = 0xF810, C_CREAM = 0xFFF4, C_ORANGE = 0xFB00, C_FLAME = 0xF9A0;
@@ -552,7 +647,7 @@ const uint16_t C_PINK = 0xF810, C_CREAM = 0xFFF4, C_ORANGE = 0xFB00, C_FLAME = 0
 // สีเส้นตาโค้ง (ยิ้มตาหยี / ขยิบตา)
 uint16_t poseLineColor() {
   int t = themeIdx();
-  return t == 0 ? GC9A01A_WHITE : (t == 3 ? C_PINK : irisColor);
+  return t == 0 ? GC9A01A_WHITE : (t == 3 ? C_PINK : (t == 4 ? R_RED : irisColor));
 }
 
 // แก้ม: classic=แก้มชมพู  cat=หนวดแมว  cyborg=แถบไฟ  heart=หัวใจดวงเล็ก
@@ -573,6 +668,9 @@ void drawCheeks(Adafruit_GC9A01A &eye, int y) {
     case 3:
       drawHeart(eye, 42, y + 4, 11, C_PINK); drawHeart(eye, 198, y + 4, 11, C_PINK);
       break;
+    case 4:   // เนตรวงแหวน: จุดลูกน้ำแดงที่แก้ม
+      drawTomoe(eye, 40, y + 4, 7, 0.6, R_RED); drawTomoe(eye, 200, y + 4, 7, 2.5, R_RED);
+      break;
     default:
       eye.fillRoundRect(26, y, 32, 13, 6, C_PINK); eye.fillRoundRect(182, y, 32, 13, 6, C_PINK);
   }
@@ -582,16 +680,18 @@ void drawCheeks(Adafruit_GC9A01A &eye, int y) {
 void twinkle(Adafruit_GC9A01A &eye, int x, int y, int size, uint16_t color) {
   clearBlackArea(eye, x, y, 12);
   int t = themeIdx();
-  if (t == 3)      drawHeart(eye, x, y, size * 3 / 4 + 2, color == GC9A01A_YELLOW ? GC9A01A_YELLOW : C_PINK);
+  if (t == 4)      { clearBlackArea(eye, x, y, 18); drawTomoe(eye, x, y, size * 0.4 + 2, ringSpin(0.01), R_RED); }
+  else if (t == 3) drawHeart(eye, x, y, size * 3 / 4 + 2, color == GC9A01A_YELLOW ? GC9A01A_YELLOW : C_PINK);
   else if (t == 2) drawSparkle(eye, x, y, size, irisColor);
   else             drawSparkle(eye, x, y, size, color);
 }
 
 // พื้นตาสำหรับท่าดาว/หัวใจ และสีที่ใช้ล้างตรงกลาง
-uint16_t poseInnerColor() { int t = themeIdx(); return t == 1 ? C_CREAM : (t == 2 ? GC9A01A_BLACK : GC9A01A_WHITE); }
+uint16_t poseInnerColor() { int t = themeIdx(); return t == 1 ? C_CREAM : ((t == 2 || t == 4) ? GC9A01A_BLACK : GC9A01A_WHITE); }
 void poseBg(Adafruit_GC9A01A &eye) {
   int t = themeIdx();
   if (t == 1)      { eye.fillCircle(120, 120, 95, irisColor); eye.fillCircle(120, 120, 74, C_CREAM); }
+  else if (t == 4) { for (int r = 91; r <= 95; r++) eye.drawCircle(120, 120, r, R_RED); eye.drawCircle(120, 120, 112, R_DEEP); }
   else if (t == 2) { for (int r = 91; r <= 95; r++) eye.drawCircle(120, 120, r, irisColor); eye.drawCircle(120, 120, 112, 0x2945); }
   else             { eye.fillCircle(120, 120, 95, GC9A01A_WHITE); }
 }
@@ -614,8 +714,8 @@ void drawCrown(Adafruit_GC9A01A &eye, bool frame) {
   eye.fillTriangle(103, 42, 137, 42, 120, 4, c);
   eye.fillTriangle(143, 42, 165, 42, 160, 10, c);
   eye.fillRect(75, 40, 91, 14, c);
-  uint16_t g1 = (t == 1) ? irisColor : (frame ? GC9A01A_RED : GC9A01A_CYAN);
-  uint16_t g2 = (t == 1) ? GC9A01A_WHITE : (frame ? GC9A01A_CYAN : GC9A01A_MAGENTA);
+  uint16_t g1 = (t == 1) ? irisColor : (t == 4 ? R_RED : (frame ? GC9A01A_RED : GC9A01A_CYAN));
+  uint16_t g2 = (t == 1 || t == 4) ? (frame ? GC9A01A_WHITE : R_RED) : (frame ? GC9A01A_CYAN : GC9A01A_MAGENTA);
   if (t == 3) {                                       // อัญมณีรูปหัวใจ
     drawHeart(eye, 80, 12, 5, frame ? C_PINK : GC9A01A_WHITE);
     drawHeart(eye, 120, 7, 6, frame ? GC9A01A_WHITE : C_PINK);
@@ -623,15 +723,16 @@ void drawCrown(Adafruit_GC9A01A &eye, bool frame) {
     drawHeart(eye, 120, 48, 5, C_PINK);
   } else {
     eye.fillCircle(80, 10, 4, g1); eye.fillCircle(120, 4, 5, g2); eye.fillCircle(160, 10, 4, g1);
-    eye.fillCircle(98, 47, 3, t == 2 ? GC9A01A_BLACK : GC9A01A_MAGENTA);
-    eye.fillCircle(120, 47, 3, t == 2 ? GC9A01A_BLACK : GC9A01A_RED);
-    eye.fillCircle(142, 47, 3, t == 2 ? GC9A01A_BLACK : GC9A01A_MAGENTA);
+    eye.fillCircle(98, 47, 3, (t == 2 || t == 4) ? GC9A01A_BLACK : GC9A01A_MAGENTA);
+    eye.fillCircle(120, 47, 3, (t == 2 || t == 4) ? GC9A01A_BLACK : GC9A01A_RED);
+    eye.fillCircle(142, 47, 3, (t == 2 || t == 4) ? GC9A01A_BLACK : GC9A01A_MAGENTA);
   }
 }
 
 void drawFire(Adafruit_GC9A01A &eye, bool frame) {
   int t = themeIdx();
-  uint16_t outer = (t == 2) ? irisColor : C_FLAME, inner = (t == 2) ? GC9A01A_WHITE : GC9A01A_YELLOW;
+  uint16_t outer = (t == 2) ? irisColor : (t == 4 ? R_RED : C_FLAME);
+  uint16_t inner = (t == 2) ? GC9A01A_WHITE : (t == 4 ? GC9A01A_BLACK : GC9A01A_YELLOW);   // เนตรวงแหวน: ไฟดำขอบแดง
   eye.fillRect(25, 0, 190, 102, GC9A01A_BLACK);      // ล้างเฉพาะส่วนเปลวไฟ
   int h[5] = { 45, 70, 85, 70, 45 };
   for (int i = 0; i < 5; i++) {
@@ -652,6 +753,10 @@ void drawFire(Adafruit_GC9A01A &eye, bool frame) {
       eye.drawCircle(120, 145, 32, GC9A01A_WHITE);
       eye.fillCircle(120, 145, frame ? 16 : 11, irisColor);
       break;
+    case 4:   // เนตรวงแหวน: ม่านตาแดง จุดลูกน้ำหมุนเร็ว
+      eye.fillCircle(120, 145, 54, GC9A01A_BLACK);
+      drawRingIris(eye, 120, 145, 52, ringSpin(0.008));
+      break;
     case 3:   // หัวใจ: ม่านตาไฟรูปหัวใจ
       eye.fillCircle(120, 145, 52, C_ORANGE);
       drawHeart(eye, 120, 148, 28, GC9A01A_YELLOW);
@@ -662,7 +767,7 @@ void drawFire(Adafruit_GC9A01A &eye, bool frame) {
       eye.fillCircle(120, 145, 32, GC9A01A_YELLOW);
       eye.fillCircle(120, 145, 13, GC9A01A_BLACK);
   }
-  if (t != 2) eye.fillCircle(104, 128, 6, GC9A01A_WHITE);
+  if (t != 2 && t != 4) eye.fillCircle(104, 128, 6, GC9A01A_WHITE);
 }
 
 void drawPoseBase(Adafruit_GC9A01A &eye, int pose, bool isLeft) {
@@ -714,21 +819,30 @@ void updatePose(Adafruit_GC9A01A &eye, int pose, bool isLeft, bool frame) {
       break;
     case P_STAR: {
       eye.fillCircle(120, 120, 72, poseInnerColor());
-      uint16_t mainC = (t == 2) ? irisColor : (t == 3 ? C_PINK : GC9A01A_YELLOW);
+      uint16_t mainC = (t == 2) ? irisColor : (t == 3 ? C_PINK : (t == 4 ? R_RED : GC9A01A_YELLOW));
       shapeStar(eye, frame ? 66 : 54, frame ? 28 : 23, mainC);
       if (t == 0 || t == 3) fillStar(eye, 120, 120, frame ? 30 : 24, frame ? 13 : 10, t == 3 ? GC9A01A_WHITE : 0xFD20);
       if (t == 1) catSlit(eye, frame ? 40 : 30);
       if (t == 2) eye.fillCircle(120, 120, frame ? 8 : 5, GC9A01A_WHITE);
-      if (t != 2) eye.fillCircle(100, 96, 6, GC9A01A_WHITE);
+      if (t == 4) {                                     // ดาวแดง + รูม่านตา + ลูกน้ำ 3 จุด
+        eye.drawCircle(120, 120, 30, GC9A01A_BLACK); eye.drawCircle(120, 120, 29, GC9A01A_BLACK);
+        eye.fillCircle(120, 120, 11, GC9A01A_BLACK);
+        for (int k = 0; k < 3; k++) { float a = ringSpin(0.006) + k * 2.0944; drawTomoe(eye, 120 + cos(a) * 30, 120 + sin(a) * 30, 5, a + 2.0, GC9A01A_BLACK); }
+      }
+      if (t != 2 && t != 4) eye.fillCircle(100, 96, 6, GC9A01A_WHITE);
       break;
     }
     case P_HEART: {
       eye.fillCircle(120, 120, 80, poseInnerColor());
       int s = frame ? 52 : 44;
-      shapeHeart(eye, s, t == 2 ? irisColor : C_PINK);
+      shapeHeart(eye, s, t == 2 ? irisColor : (t == 4 ? R_RED : C_PINK));
       if (t == 3) drawHeart(eye, 120, 118, s / 2, irisColor);   // หัวใจซ้อนหัวใจ
       if (t == 1) catSlit(eye, s);
-      if (t != 2) eye.fillCircle(98, 96, 7, GC9A01A_WHITE);
+      if (t == 4) {                                     // หัวใจแดง + ลูกน้ำ 3 จุดหมุน
+        eye.fillCircle(120, 112, 9, GC9A01A_BLACK);
+        for (int k = 0; k < 3; k++) { float a = ringSpin(0.006) + k * 2.0944; drawTomoe(eye, 120 + cos(a) * 24, 112 + sin(a) * 24, 4, a + 2.0, GC9A01A_BLACK); }
+      }
+      if (t != 2 && t != 4) eye.fillCircle(98, 96, 7, GC9A01A_WHITE);
       break;
     }
     case P_FIRE:

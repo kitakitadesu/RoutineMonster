@@ -171,6 +171,7 @@ const THEMES = [
   {id:'cat', name:'ตาแมว', lvl:1},
   {id:'cyborg', name:'ตาไซบอร์ก', lvl:1},
   {id:'heart', name:'ตาหัวใจ', lvl:5},
+  {id:'ring', name:'เนตรวงแหวน 🔴', lvl:1},
 ];
 const ANIMS = [
   {id:'look', name:'มองไปรอบๆ'}, {id:'blink', name:'กะพริบ'}, {id:'wiggle', name:'ตื่นเต้น'}, {id:'still', name:'นิ่ง'},
@@ -449,9 +450,40 @@ function star(g, cx, cy, ro, ri, color){
 function arcDots(g, cx, cy, r, d0, d1, step, dot, color){ for (let d = d0; d <= d1; d += step){ const a = d*Math.PI/180; fillCircle(g, cx + Math.cos(a)*r, cy + Math.sin(a)*r, dot, color); } }
 function line(g, x1, y1, x2, y2, color, w = 2){ g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
 
+// ---- เนตรวงแหวน (ตรงกับโค้ดบอร์ด) ----
+const RR = {red:'#d60000', dark:'#780000', deep:'#500000'};
+function tomoe(g, x, y, s, ang, color){
+  for (let j = 10; j >= 1; j--){ const a = ang + j*0.25, d = s*(0.55 + j*0.1); fillCircle(g, x + Math.cos(a)*d, y + Math.sin(a)*d, Math.max(1, s*(1 - j/11)*0.75), color); }
+  fillCircle(g, x, y, s, color);
+}
+function ringIris(g, cx, cy, r, spin){
+  const grd = g.createRadialGradient(cx, cy, r*0.2, cx, cy, r); grd.addColorStop(0, '#b00000'); grd.addColorStop(0.5, RR.red); grd.addColorStop(1, '#c00000');
+  g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI*2); g.fill();
+  g.strokeStyle = RR.dark; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, r-1, 0, Math.PI*2); g.stroke();
+  const rr = r*0.6; g.strokeStyle = RR.deep; g.beginPath(); g.arc(cx, cy, rr, 0, Math.PI*2); g.stroke();
+  fillCircle(g, cx, cy, r*0.22, '#000');
+  for (let k = 0; k < 3; k++){ const a = spin + k*2.0944; tomoe(g, cx + Math.cos(a)*rr, cy + Math.sin(a)*rr, r*0.13, a + 2.0, '#000'); }
+}
+function lensPath(g, cx, cy, len, w, ang){
+  const N = 28; g.save(); g.translate(cx, cy); g.rotate(ang); g.beginPath();
+  for (let i = 0; i <= N; i++){ const u = -1 + 2*i/N; g.lineTo(u*len, w*(1-u*u)); }
+  for (let i = N; i >= 0; i--){ const u = -1 + 2*i/N; g.lineTo(u*len, -w*(1-u*u)); }
+  g.closePath(); g.restore();
+}
+function ringStar(g, cx, cy, r, ang){
+  fillCircle(g, cx, cy, r, '#000');
+  for (let k = 0; k < 3; k++){ lensPath(g, cx, cy, r*0.97, r*0.36, ang + k*Math.PI/3); g.fillStyle = RR.red; g.fill(); }
+  g.strokeStyle = '#000'; g.lineWidth = 3;
+  for (let k = 0; k < 3; k++){ lensPath(g, cx, cy, r*0.97, r*0.36, ang + k*Math.PI/3); g.stroke(); }
+  const grd = g.createRadialGradient(cx, cy, 2, cx, cy, r*0.32); grd.addColorStop(0, '#5a0000'); grd.addColorStop(1, 'rgba(120,0,0,0)');
+  g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, r*0.32, 0, Math.PI*2); g.fill();
+  fillCircle(g, cx, cy, r*0.13, '#000');
+}
+
 /** ตาลืมตามธีม (เหมือน drawEyeOpen บนบอร์ด) */
 function themeOpenEye(g){
   const th = S.eyes.theme, iris = S.eyes.iris;
+  if (th === 'ring'){ ring(g, 112, RR.deep, 1); ringIris(g, 120, 120, 90, performance.now()/670); fillCircle(g, 88, 84, 6, PC.white); return; }
   if (th === 'cyborg'){
     ring(g, 112, '#2a2a2a', 1); ring(g, 77, iris, 3);
     for (let k = 0; k < 8; k++){ const a = k*Math.PI/4; fillCircle(g, 120 + Math.cos(a)*58, 120 + Math.sin(a)*58, 6, iris); }
@@ -468,25 +500,28 @@ function themeOpenEye(g){
     fillCircle(g, 120, 120, 46, iris); fillCircle(g, 120, 120, 22, PC.black); fillCircle(g, 102, 98, 12, PC.white);
   }
 }
-const themeIdx = () => ({cat:1, cyborg:2, heart:3})[S.eyes.theme] || 0;
-const poseLine = () => [PC.white, S.eyes.iris, S.eyes.iris, PC.pink][themeIdx()];
+const themeIdx = () => ({cat:1, cyborg:2, heart:3, ring:4})[S.eyes.theme] || 0;
+const poseLine = () => [PC.white, S.eyes.iris, S.eyes.iris, PC.pink, RR.red][themeIdx()];
 function cheeks(g, y){
   const t = themeIdx(), iris = S.eyes.iris;
   if (t === 1){ for (let k = 0; k < 3; k++){ line(g, 18, y-8+k*9, 58, y-2+k*5, iris); line(g, 222, y-8+k*9, 182, y-2+k*5, iris); } }
   else if (t === 2){ g.fillStyle = iris; g.fillRect(26, y, 28, 5); g.fillRect(26, y+8, 18, 3); g.fillRect(186, y, 28, 5); g.fillRect(196, y+8, 18, 3); }
   else if (t === 3){ heart(g, 42, y+4, 11, PC.pink); heart(g, 198, y+4, 11, PC.pink); }
+  else if (t === 4){ tomoe(g, 40, y+4, 7, 0.6, RR.red); tomoe(g, 200, y+4, 7, 2.5, RR.red); }
   else { blush(g, 26, y, 32, 13); blush(g, 182, y, 32, 13); }
 }
 function twinkle(g, x, y, size, color){
   const t = themeIdx();
-  if (t === 3) heart(g, x, y, size*3/4 + 2, color === PC.yellow ? PC.yellow : PC.pink);
+  if (t === 4) tomoe(g, x, y, size*0.4 + 2, performance.now()/100, RR.red);
+  else if (t === 3) heart(g, x, y, size*3/4 + 2, color === PC.yellow ? PC.yellow : PC.pink);
   else sparkle(g, x, y, size, t === 2 ? S.eyes.iris : color);
 }
-const poseInner = () => [PC.white, PC.cream, PC.black, PC.white][themeIdx()];
+const poseInner = () => [PC.white, PC.cream, PC.black, PC.white, PC.black][themeIdx()];
 function poseBg(g){
   const t = themeIdx(), iris = S.eyes.iris;
   if (t === 1){ fillCircle(g, 120, 120, 95, iris); fillCircle(g, 120, 120, 74, PC.cream); }
   else if (t === 2){ ring(g, 93, iris, 5); ring(g, 112, '#2a2a2a', 1); }
+  else if (t === 4){ ring(g, 93, RR.red, 5); ring(g, 112, RR.deep, 1); }
   else fillCircle(g, 120, 120, 95, PC.white);
 }
 function shapeStar(g, ro, ri, color){ star(g, 120, 120, ro, ri, color); if (themeIdx() === 2) star(g, 120, 120, ro-9, ri-5, PC.black); }
@@ -504,20 +539,23 @@ function drawPose(g, t, id, right){
     else { themeOpenEye(g); twinkle(g, 200, 44, f ? 11 : 6, PC.yellow); }
   } else if (id === 'star'){
     poseBg(g); fillCircle(g, 120, 120, 72, poseInner());
-    shapeStar(g, f ? 66 : 54, f ? 28 : 23, th === 2 ? iris : th === 3 ? PC.pink : PC.yellow);
+    shapeStar(g, f ? 66 : 54, f ? 28 : 23, th === 2 ? iris : th === 3 ? PC.pink : th === 4 ? RR.red : PC.yellow);
     if (th === 0 || th === 3) star(g, 120, 120, f ? 30 : 24, f ? 13 : 10, th === 3 ? PC.white : '#ffa500');
     if (th === 1) catSlit(g, f ? 40 : 30);
     if (th === 2) fillCircle(g, 120, 120, f ? 8 : 5, PC.white);
-    if (th !== 2) fillCircle(g, 100, 96, 6, PC.white);
+    if (th === 4){ g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.arc(120, 120, 30, 0, Math.PI*2); g.stroke(); fillCircle(g, 120, 120, 11, '#000');
+      for (let k = 0; k < 3; k++){ const a = t/170 + k*2.0944; tomoe(g, 120 + Math.cos(a)*30, 120 + Math.sin(a)*30, 5, a + 2, '#000'); } }
+    if (th !== 2 && th !== 4) fillCircle(g, 100, 96, 6, PC.white);
   } else if (id === 'heart'){
     poseBg(g); fillCircle(g, 120, 120, 80, poseInner());
     const s = f ? 52 : 44;
-    shapeHeart(g, s, th === 2 ? iris : PC.pink);
+    shapeHeart(g, s, th === 2 ? iris : th === 4 ? RR.red : PC.pink);
     if (th === 3) heart(g, 120, 118, s/2, iris);
     if (th === 1) catSlit(g, s);
-    if (th !== 2) fillCircle(g, 98, 96, 7, PC.white);
+    if (th === 4){ fillCircle(g, 120, 112, 9, '#000'); for (let k = 0; k < 3; k++){ const a = t/170 + k*2.0944; tomoe(g, 120 + Math.cos(a)*24, 112 + Math.sin(a)*24, 4, a + 2, '#000'); } }
+    if (th !== 2 && th !== 4) fillCircle(g, 98, 96, 7, PC.white);
   } else if (id === 'fire'){
-    const outer = th === 2 ? iris : PC.flame, inner = th === 2 ? PC.white : PC.yellow, h = [45, 70, 85, 70, 45];
+    const outer = th === 2 ? iris : th === 4 ? RR.red : PC.flame, inner = th === 2 ? PC.white : th === 4 ? PC.black : PC.yellow, h = [45, 70, 85, 70, 45];
     for (let i = 0; i < 5; i++){
       const x = 64 + i*28, hh = h[i] + ((i % 2) === (f ? 1 : 0) ? 12 : -8);
       g.fillStyle = outer; g.beginPath(); g.moveTo(x-18, 102); g.lineTo(x+18, 102); g.lineTo(x + (f ? 4 : -4), 102 - hh); g.fill();
@@ -525,9 +563,10 @@ function drawPose(g, t, id, right){
     }
     if (th === 1){ fillCircle(g, 120, 145, 52, iris); fillCircle(g, 120, 145, 38, PC.orange); fillCircle(g, 120, 145, 22, PC.yellow); g.fillStyle = PC.black; g.beginPath(); g.roundRect(114, 113, 12, 64, 6); g.fill(); }
     else if (th === 2){ fillCircle(g, 120, 145, 52, PC.black); g.strokeStyle = iris; g.lineWidth = 5; g.beginPath(); g.arc(120, 145, 50, 0, Math.PI*2); g.stroke(); g.strokeStyle = PC.white; g.lineWidth = 1; g.beginPath(); g.arc(120, 145, 32, 0, Math.PI*2); g.stroke(); fillCircle(g, 120, 145, f ? 16 : 11, iris); }
+    else if (th === 4){ fillCircle(g, 120, 145, 54, PC.black); ringIris(g, 120, 145, 52, t/125); }
     else if (th === 3){ fillCircle(g, 120, 145, 52, PC.orange); heart(g, 120, 148, 28, PC.yellow); heart(g, 120, 148, 12, PC.pink); }
     else { fillCircle(g, 120, 145, 52, PC.orange); fillCircle(g, 120, 145, 32, PC.yellow); fillCircle(g, 120, 145, 13, PC.black); }
-    if (th !== 2) fillCircle(g, 104, 128, 6, PC.white);
+    if (th !== 2 && th !== 4) fillCircle(g, 104, 128, 6, PC.white);
   } else if (id === 'crown'){
     themeOpenEye(g);
     const c = th === 2 ? (f ? iris : PC.white) : (f ? PC.yellow : '#ffff80'); g.fillStyle = c;
@@ -535,9 +574,9 @@ function drawPose(g, t, id, right){
     g.fillRect(75, 40, 91, 14);
     if (th === 3){ heart(g, 80, 12, 5, f ? PC.pink : PC.white); heart(g, 120, 7, 6, f ? PC.white : PC.pink); heart(g, 160, 12, 5, f ? PC.pink : PC.white); heart(g, 120, 48, 5, PC.pink); }
     else {
-      const g1 = th === 1 ? iris : (f ? '#ff0000' : '#00f8f8'), g2 = th === 1 ? PC.white : (f ? '#00f8f8' : '#f800f8');
+      const g1 = th === 1 ? iris : th === 4 ? RR.red : (f ? '#ff0000' : '#00f8f8'), g2 = (th === 1 || th === 4) ? (f ? PC.white : (th === 4 ? RR.red : iris)) : (f ? '#00f8f8' : '#f800f8');
       fillCircle(g, 80, 10, 4, g1); fillCircle(g, 120, 4, 5, g2); fillCircle(g, 160, 10, 4, g1);
-      const b = th === 2 ? PC.black : null;
+      const b = (th === 2 || th === 4) ? PC.black : null;
       fillCircle(g, 98, 47, 3, b || '#f800f8'); fillCircle(g, 120, 47, 3, b || '#ff0000'); fillCircle(g, 142, 47, 3, b || '#f800f8');
     }
   }
@@ -549,7 +588,16 @@ function drawReaction(g, t, kind, theme, iris, right){
   const f = kind === 'chew' ? Math.floor(t/250) % 2 === 0 : Math.floor(t/130) % 2 === 0;
   const Y = '#ffe000', C = '#00f8f8', M = '#f800f8', Wt = '#fff';
 
-  if (theme === 'cat'){
+  if (theme === 'ring'){
+    if (kind === 'chew'){
+      blush(g, 22, 158, 28, 11); blush(g, 190, 158, 28, 11);
+      ringIris(g, 120, 100, f ? 76 : 70, t/125);          // ลูกน้ำหมุนเร็ว ม่านตาเต้น
+      progressDots(g);
+    } else {
+      ringStar(g, 120, 120, 100, t/250);                  // เปลี่ยนร่างเป็นกลีบดาว
+      ring(g, 107, f ? RR.red : Wt, 3); ring(g, 113, f ? Wt : RR.red, 3);
+    }
+  } else if (theme === 'cat'){
     if (kind === 'chew'){
       blush(g, 28, 158, 30, 12); blush(g, 182, 158, 30, 12);
       const dy = f ? 0 : -6;
@@ -634,7 +682,7 @@ function drawEye(cv, t, mirror){
   }
 
   // sclera
-  g.fillStyle = theme === 'cyborg' ? '#0a1418' : '#fff';
+  g.fillStyle = theme === 'cyborg' ? '#0a1418' : theme === 'ring' ? '#000' : '#fff';
   g.beginPath(); g.arc(c,c,118,0,Math.PI*2); g.fill();
 
   const ix = c+dx, iy = c+dy;
@@ -657,6 +705,10 @@ function drawEye(cv, t, mirror){
     g.shadowBlur = 0;
     g.strokeStyle = 'rgba(255,255,255,.15)'; g.lineWidth = 1;
     for (let y=10;y<W;y+=8){ g.beginPath(); g.moveTo(0,y); g.lineTo(W,y); g.stroke(); }
+  } else if (theme === 'ring'){
+    g.strokeStyle = RR.deep; g.lineWidth = 2; g.beginPath(); g.arc(c, c, 114, 0, Math.PI*2); g.stroke();
+    ringIris(g, ix, iy, 90, t/(anim === 'wiggle' ? 150 : 650));
+    fillCircle(g, ix-32, iy-36, 6, 'rgba(255,255,255,.85)');
   } else if (theme === 'heart'){
     const s = 1 + Math.sin(t/200)*.06;
     g.save(); g.translate(ix,iy); g.scale(s*3.2,s*3.2); g.fillStyle = iris;
@@ -666,7 +718,7 @@ function drawEye(cv, t, mirror){
   // eyelids (blink)
   if (open < 1){
     const h = (1-open) * 120;
-    g.fillStyle = theme === 'cyborg' ? '#000' : '#2a1f3d';
+    g.fillStyle = (theme === 'cyborg' || theme === 'ring') ? '#000' : '#2a1f3d';
     g.fillRect(0,0,W,h); g.fillRect(0,W-h,W,h);
   }
 }
